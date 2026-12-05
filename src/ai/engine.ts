@@ -23,7 +23,7 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 export class BuildXAI {
-  private readonly baseUrl = (process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(/\\/$/, "");
+  private readonly baseUrl = (process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(/\/+$/, "");
   private readonly model = process.env.OLLAMA_MODEL ?? "qwen2.5-coder:7b";
   private readonly timeoutMs = Number(process.env.AI_TIMEOUT_MS ?? 90000);
 
