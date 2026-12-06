@@ -24,10 +24,16 @@ const SYSTEM_PROMPT = [
 
 export class BuildXAI {
   private readonly baseUrl = (process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(/\/+$/, "");
-  private readonly model = process.env.OLLAMA_MODEL ?? "qwen2.5-coder:7b";
+  private readonly model = process.env.OLLAMA_MODEL?.trim() || "qwen2.5-coder:7b";
   private readonly timeoutMs = Number(process.env.AI_TIMEOUT_MS ?? 90000);
 
   async ask(question: string, history: AIMessage[] = []): Promise<string> {
+    const cleanQuestion = question.trim();
+    if (!cleanQuestion) throw new Error("Please enter a question.");
+    if (!Number.isFinite(this.timeoutMs) || this.timeoutMs < 1000) {
+      throw new Error("AI_TIMEOUT_MS must be a number of at least 1000 milliseconds.");
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -36,19 +42,35 @@ export class BuildXAI {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: this.model,
-          messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history.slice(-8), { role: "user", content: question }],
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            ...history.filter(item => item.role !== "system").slice(-8),
+            { role: "user", content: cleanQuestion }
+          ],
           stream: false
         }),
         signal: controller.signal
       });
-      const data = await response.json() as OllamaChatResponse;
-      if (!response.ok) throw new Error(data.error ?? "Local AI runtime returned HTTP " + response.status);
+
+      let data: OllamaChatResponse;
+      try {
+        data = await response.json() as OllamaChatResponse;
+      } catch {
+        throw new Error("Ollama returned an unreadable response. Check that the configured model runtime is working.");
+      }
+      if (!response.ok) {
+        throw new Error(data.error ?? "Local AI runtime returned HTTP " + response.status);
+      }
       const answer = data.message?.content?.trim();
       if (!answer) throw new Error("The AI runtime returned an empty response.");
       return answer;
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") throw new Error("BuildX AI took too long to respond. Please try again.");
-      if (error instanceof TypeError) throw new Error("BuildX local AI is unavailable. Start Ollama and install the configured model.");
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error("BuildX AI took too long to respond. Please try again.");
+      }
+      if (error instanceof TypeError) {
+        throw new Error("BuildX local AI is unavailable. Start Ollama and install the configured model.");
+      }
       throw error;
     } finally {
       clearTimeout(timeout);
@@ -59,6 +81,8 @@ export class BuildXAI {
     try {
       const response = await fetch(this.baseUrl + "/api/tags", { signal: AbortSignal.timeout(4000) });
       return response.ok;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   }
 }
